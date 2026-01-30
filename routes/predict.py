@@ -17,6 +17,7 @@ def predict(
     duration_minutes: Optional[float] = Form(None),
     category: Optional[str] = Form(None),
     publish_time_hour: Optional[int] = Form(None),
+    model_type: str = Form("rf"),
     thumbnail: Optional[UploadFile] = File(None)
 ):
     temp_path = None
@@ -54,7 +55,7 @@ def predict(
                 df_processed[f'img_emb_{i}'] = 0.0
         
         row_data = df_processed.iloc[0]
-        result_row, pred_class, probs = predict_video(row_data=row_data)
+        result_row, pred_class, probs = predict_video(row_data=row_data, model_type=model_type)
         
         safe_probs = {}
         try:

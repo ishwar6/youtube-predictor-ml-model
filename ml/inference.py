@@ -7,13 +7,20 @@ from ml.trainer import FEATURES
 MODEL_PATH = "data/model.pkl"
 DATA_PATH = "data/features.csv"
 
-def predict_video(video_id: str = None, row_index: int = None, row_data: pd.Series = None, model_path: str = MODEL_PATH, data_path: str = DATA_PATH):
+def predict_video(video_id: str = None, row_index: int = None, row_data: pd.Series = None, model_type: str = 'rf', data_path: str = DATA_PATH):
     """
     Predicts lifecycle class for a video and returns the row + class.
     Can accept a specific video_id/row_index (from CSV) OR a direct row_data Series.
+    model_type: 'rf' (Random Forest) or 'xgb' (XGBoost)
     """
+    model_path = f"data/model_{model_type}.pkl"
+    
     if not os.path.exists(model_path):
-        raise FileNotFoundError(f"Model not found at {model_path}. Run 'train' first.")
+        # Fallback to default if specific not found, or error
+        if os.path.exists("data/model.pkl"):
+             model_path = "data/model.pkl"
+        else:
+             raise FileNotFoundError(f"Model not found at {model_path}. Run 'train' first.")
     
     
   
@@ -69,16 +76,33 @@ def predict_video(video_id: str = None, row_index: int = None, row_data: pd.Seri
 
     expected_img_cols = [f"img_emb_{i}" for i in range(64)]
     
-    final_features = list(features_list)
-    for col in expected_img_cols:
-        if col in input_data.index:
-            final_features.append(col)
-        else:
-            # If model expects it but it's missing, we must fill 0 (api.py should have done this, but duplicate for safety)
-            input_data[col] = 0.0
-            final_features.append(col)
+    # Remove duplicate columns from input data if any (just in case)
+    input_data = input_data[~input_data.index.duplicated(keep='first')]
 
-    X_input = pd.DataFrame([input_data[final_features]])
+    final_features = list(features_list)
+    
+    # ROOT CAUSE FIX: Only add expected_img_cols if they are missing from the loaded features list
+    # The loaded model's "features" list likely already includes them.
+    for col in expected_img_cols:
+        if col not in final_features:
+             if col in input_data.index:
+                 final_features.append(col)
+             else:
+                 # If model expects it but it's missing from input, we must fill 0
+                 input_data[col] = 0.0
+                 final_features.append(col)
+
+    # Ensure unique features list
+    final_features = list(dict.fromkeys(final_features))
+    
+    # Filter only available columns to avoid error if feature list has extras not in input
+    valid_features = [f for f in final_features if f in input_data.index]
+    
+    X_input = pd.DataFrame([input_data[valid_features]])
+    
+    # Reindex to ensure strict column order matching model (fill 0 for any missing)
+    if hasattr(model, "feature_names_in_"):
+         X_input = X_input.reindex(columns=model.feature_names_in_, fill_value=0)
     
     # Predict
     prediction_raw = model.predict(X_input)[0]

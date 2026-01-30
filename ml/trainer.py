@@ -66,13 +66,20 @@ def load_and_preprocess(input_path):
     
     return X, y, img_emb_cols
 
-def train_model(input_path=PROCESSED_DATA_PATH, model_output=MODEL_PATH):
+from xgboost import XGBClassifier
+
+def train_model(input_path=PROCESSED_DATA_PATH):
     X, y, img_cols = load_and_preprocess(input_path)
     print(f"Samples: {len(y)}, Classes: {y.unique().tolist()}")
     print(f"Detected {len(img_cols)} image embedding features.")
 
+    # Encode labels for XGBoost (metrics need numeric)
+    from sklearn.preprocessing import LabelEncoder
+    le = LabelEncoder()
+    y_encoded = le.fit_transform(y)
+    
     X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.2, random_state=42, stratify=y
+        X, y_encoded, test_size=0.2, random_state=42, stratify=y_encoded
     )
 
     # Dynamic numeric features
@@ -85,35 +92,43 @@ def train_model(input_path=PROCESSED_DATA_PATH, model_output=MODEL_PATH):
         ('desc_tfidf', TfidfVectorizer(max_features=800, ngram_range=(1,2), min_df=3, stop_words='english'), 'description')
     ], remainder='drop')
 
-    # Use imbalanced pipeline optionally
+    # Define models
+    models = {
+        'rf': RandomForestClassifier(n_estimators=200, random_state=42, class_weight='balanced', n_jobs=-1),
+        'xgb': XGBClassifier(eval_metric='mlogloss', random_state=42, n_jobs=-1)
+    }
+
     sampler = RandomOverSampler(random_state=42)
-    clf = RandomForestClassifier(n_estimators=200, random_state=42, class_weight='balanced', n_jobs=-1)
 
-    pipeline = ImbPipeline([
-        ('pre', preprocessor),
-        ('oversample', sampler),       
-        ('clf', clf)
-    ])
+    for name, clf in models.items():
+        print(f"\nTraining {name.upper()}...")
+        pipeline = ImbPipeline([
+            ('pre', preprocessor),
+            ('oversample', sampler),       
+            ('clf', clf)
+        ])
 
-    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
-    print("Performing cross-validation on TRAINING set (f1_macro)...")
-    cv_scores = cross_val_score(pipeline, X_train, y_train, cv=cv, scoring='f1_macro', n_jobs=-1)
-    print(f"CV f1_macro: {cv_scores.mean():.4f} (+/- {cv_scores.std()*2:.4f})")
+        pipeline.fit(X_train, y_train)
 
-
-    pipeline.fit(X_train, y_train)
-
-
-    y_pred = pipeline.predict(X_test)
-    print("Test Accuracy:", accuracy_score(y_test, y_pred))
-    print("Test F1 macro:", f1_score(y_test, y_pred, average='macro'))
-    print("Classification Report:")
-    print(classification_report(y_test, y_pred))
-    print("Confusion Matrix:")
-    print(confusion_matrix(y_test, y_pred))
-
-    joblib.dump(pipeline, model_output)
-    print("Saved model to", model_output)
+        y_pred = pipeline.predict(X_test)
+        
+        # Decode for reporting
+        y_test_decoded = le.inverse_transform(y_test)
+        y_pred_decoded = le.inverse_transform(y_pred)
+        
+        print(f"{name.upper()} Test Accuracy:", accuracy_score(y_test_decoded, y_pred_decoded))
+        print(f"{name.upper()} Test F1 macro:", f1_score(y_test_decoded, y_pred_decoded, average='macro'))
+        
+        # Save model + encoder
+        save_obj = {
+            "pipeline": pipeline,
+            "encoder": le,
+            "features": FEATURES + img_cols
+        }
+        
+        output_path = f"data/model_{name}.pkl"
+        joblib.dump(save_obj, output_path)
+        print(f"Saved {name.upper()} model to {output_path}")
 
 if __name__ == '__main__':
     train_model()

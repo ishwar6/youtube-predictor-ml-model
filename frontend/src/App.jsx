@@ -58,7 +58,9 @@ function App() {
   const [explanation, setExplanation] = useState('')
   const [loading, setLoading] = useState(false)
   const [explaining, setExplaining] = useState(false)
+
   const [modalOpen, setModalOpen] = useState(false)
+  const [modelType, setModelType] = useState('rf')
 
   const handleChange = (e) => {
     const { name, value, files } = e.target
@@ -91,6 +93,8 @@ function App() {
       if (formData.thumbnail) {
           data.append('thumbnail', formData.thumbnail)
       }
+      
+      data.append('model_type', modelType)
 
       const response = await fetch('http://localhost:8000/predict', {
         method: 'POST',
@@ -294,6 +298,33 @@ function App() {
             </div>
             
             <form onSubmit={handlePredict}>
+              
+              <div className="form-group model-selector-group">
+                <label>Select Prediction Model</label>
+                <div className="model-options">
+                  <div 
+                    className={`model-card ${modelType === 'rf' ? 'selected' : ''}`}
+                    onClick={() => setModelType('rf')}
+                  >
+                    <div className="model-header">
+                      <span className="model-radio"></span>
+                      <strong>Random Forest</strong>
+                    </div>
+                    <p className="model-desc">Best for general patterns, robust to noise, and simpler interpretations.</p>
+                  </div>
+                  
+                  <div 
+                    className={`model-card ${modelType === 'xgb' ? 'selected' : ''}`}
+                    onClick={() => setModelType('xgb')}
+                  >
+                    <div className="model-header">
+                      <span className="model-radio"></span>
+                      <strong>XGBoost</strong>
+                    </div>
+                    <p className="model-desc">Gradient boosting for high performance, often higher accuracy on complex data.</p>
+                  </div>
+                </div>
+              </div>
               <div className="form-group">
                 <label>Video Title *</label>
                 <input 
